@@ -2,10 +2,10 @@
 
 # 📝 pi-todo
 
-**为 pi 编码代理提供一份内存态 todo 列表。**
+**为 pi 编码代理提供一份内存态 todo 列表，行为对齐 Claude Code 的 TodoWrite。**
 
-把一份带短摘要、详细目标、状态流转的真实任务清单交到模型手里——
-在当前会话内以简洁的 widget 形态呈现在编辑器正上方。摘要本身即 todo 的唯一键，模型通过摘要字符串引用 todo，不需要额外的 id。
+把一份带 `content`、`status`、`activeForm` 的真实任务清单交到模型手里——
+在当前会话内以简洁的 widget 形态呈现在编辑器正上方。
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![pi](https://img.shields.io/badge/pi-extension-7c3aed)](https://github.com/earendil-works/pi-coding-agent)
@@ -21,15 +21,17 @@
 ## ✨ 它是什么
 
 `pi-todo` 是 [pi 编码代理](https://github.com/earendil-works/pi-coding-agent) 的扩展。
-它把一份**结构化的 todo 列表**交到模型手里——不是埋在聊天里的一行行自由文本，
-而是带短摘要、详细目标、生命周期状态的真实清单，仅在当前会话内存中存活。每条 todo 的 `summary` 同时也是它的唯一键——模型在后续调用里直接以摘要字符串引用，不再依赖额外的 id。
+它的行为与逻辑对齐 Claude Code 的 `TodoWrite` 工具：
 
-模型可以：
-
-- 🟢 **批量创建** todo（每条含短摘要 + 详细目标）
-- ▶️ **开始** / ✅ **完成** / 🔁 **重开** 条目，随工作推进流转状态
-- 🔍 **查看** 当前所有 todo（包括模型私有的目标描述）
-- 🧹 **清空** 列表，在一轮工作完成后重置
+- 单一工具 **`TodoWrite`**，输入是**完整的 todo 列表**：
+  `todos: [{ content, status, activeForm }]`，每次调用整体替换列表。
+- 每条 todo 含祈使句形式的 `content`（如 `"Run tests"`）、`status`
+  （`pending` / `in_progress` / `completed`）以及现在进行时形式的 `activeForm`
+  （如 `"Running tests"`）。
+- 当所有条目都是 `completed`（包括空列表）时，存储的列表会重置为空，
+  但工具结果仍返回传入的列表——与 Claude Code `TodoWriteTool.call()` 一致。
+- 工具描述/prompt、结果文案、以及每 10 轮的 todo 提醒均对齐 Claude Code。
+- 状态仅存活于当前会话内存中，不落盘。
 
 而你，会在**编辑器正上方**看到一个简洁、实时的面板——
 始终知道模型正在做什么、还剩什么。
@@ -38,27 +40,32 @@
 
 ## 👀 长这样
 
-> 编辑器上方的 widget，把 todo 列表渲染为 markdown 圆点列表。最多展示 4 条；超出部分以 `+N more...` 收尾。状态完全通过行内样式表达——不加 checkbox：
+> 编辑器上方的 widget 对齐 Claude Code 的 `TaskListV2` 样式：
 
 ```
-* **实现内存态 store**    ← in_progress（加粗，排在最前）
-* 编写 todo 工具的 handler        ← pending
-* 注册 widget 并接入 session_start ← pending
-* ~~设计 schema 并落 TypeBox 类型~~ ← completed（删除线 + 固定末尾）
-* +2 more...
+◼ 修复登录鉴权问题              ← in_progress（加粗，图标着色）
+  正在修复登录鉴权问题…          ← in_progress 时展示 activeForm
+◻ 运行测试                     ← pending
+✔ 更新 README                  ← completed（变暗 + 删除线，图标绿色）
+ … +2 completed
 ```
 
-空状态：widget 完全隐藏——在添加第一条 todo 之前，编辑器上方不会渲染任何内容。
+- 图标与 Claude Code 一致：`◼` in_progress、`◻` pending、`✔` completed。
+- 可见条数动态计算：`rows <= 10 ? 0 : min(10, max(3, rows - 14))`。
+- 列表超出可见条数时，按「30 秒内完成 → in_progress → pending → 较早完成」
+  的优先级展示，被隐藏部分以暗色计数汇总收尾。
+- 空状态：widget 完全隐藏——在添加第一条 todo 之前，编辑器上方不会渲染任何内容。
 
 ### 状态生命周期
 
-| 状态           | markdown 形式                         | 含义                |
-| -------------- | ------------------------------------- | ------------------- |
-| `pending`      | `* summary`                           | 已规划但还未开始    |
-| `in_progress`  | `* **summary**`（加粗）                | 正在处理            |
-| `completed`    | `* ~~summary~~`（固定末尾）            | 已完成，视觉上弱化  |
+| 状态           | 含义                                  |
+| -------------- | ------------------------------------- |
+| `pending`      | 已规划但还未开始                      |
+| `in_progress`  | 正在处理（加粗显示，并展示 `activeForm`） |
+| `completed`    | 已完成；变暗 + 删除线                 |
 
-新增 todo 默认为 `pending`。调用 `start` 推进到 `in_progress`，调用 `complete` 标记完成，调用 `reopen` 把已完成的 todo 退回 `pending`。整轮工作完成时调用 `clean` 清空列表。
+没有逐条操作命令。模型通过传入完整数组调用 `TodoWrite` 来更新列表；
+全部完成时列表自动清空。
 
 ---
 
@@ -78,21 +85,30 @@ pi install git:https://github.com/wjchen-work/pi-todo.git
 ## 🚀 使用方法
 
 安装并启用后，**你不需要手动调用任何命令**——
-模型在处理多步任务时会主动使用 `todo` 工具。正常和 pi 对话即可。
+模型在处理多步任务时会主动使用 `TodoWrite` 工具。正常和 pi 对话即可。
 
 ### 自然语言触发示例
 
 > **你**：帮我把这个仓库的 README 重写一下，再加几个单元测试。
 >
-> （编辑器上方的 widget 实时反映状态——）
+> **pi（内部）**：
 >
 > ```
-> * **运行 npm run check**
-> * ~~重写 README~~
-> * ~~补充单元测试~~
+> TodoWrite todos=[
+>   {"content":"重写 README","status":"in_progress","activeForm":"正在重写 README"},
+>   {"content":"补充单元测试","status":"pending","activeForm":"正在补充单元测试"},
+>   {"content":"运行 npm run check","status":"pending","activeForm":"正在运行 npm run check"}
+> ]
+> ...（处理 README）...
+> TodoWrite todos=[
+>   {"content":"重写 README","status":"completed","activeForm":"正在重写 README"},
+>   {"content":"补充单元测试","status":"in_progress","activeForm":"正在补充单元测试"},
+>   {"content":"运行 npm run check","status":"pending","activeForm":"正在运行 npm run check"}
+> ]
+> ...（全部完成）...
 > ```
 >
-> （调用 `clean` 后 widget 隐藏——这一轮就结束了。）
+> （编辑器上方的 widget 实时反映状态；全部完成后存储列表自动重置。）
 
 ---
 
@@ -101,11 +117,13 @@ pi install git:https://github.com/wjchen-work/pi-todo.git
 ```
 src/
 ├── types.ts    # TodoItem / TodoState / 常量
-├── schema.ts   # TypeBox 工具参数 schema
-├── store.ts    # 内存态 store + 状态机
-├── tool.ts     # todo 工具：handler + renderCall + renderResult
-└── widget.ts   # TodoWidget：TUI 组件
-index.ts        # 扩展入口（位于项目根目录）：注册 widget + 工具
+├── schema.ts   # TodoWrite 工具的 TypeBox 参数 schema
+├── prompt.ts   # Claude Code 的 TodoWrite prompt 与 description
+├── store.ts    # 内存态 store（整体替换 + 全完成重置）
+├── reminder.ts # todo 提醒的轮次计数与消息文案
+├── tool.ts     # TodoWrite 工具：execute + renderCall + renderResult
+└── widget.ts   # TodoWidget：TUI 组件（TaskListV2 风格）
+index.ts        # 扩展入口（位于项目根目录）：注册 widget + 工具 + 提醒
 ```
 
 ---
@@ -129,7 +147,7 @@ npm run lint
 
 - `store.ts` 与 `widget.ts` 不依赖 pi API，便于单独测试。
 - `tool.ts` 是唯一把 `TodoStore` 暴露给 `ExtensionAPI` 的地方。
-- `index.ts` 只做组合：建 store → 注册 widget → 注册 tool。
+- `index.ts` 只做组合：建 store → 注册 widget → 注册 tool → 接入提醒。
 
 ---
 

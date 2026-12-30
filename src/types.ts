@@ -1,36 +1,31 @@
-/** Lifecycle state of a todo item. */
+/** Lifecycle state of a todo item (mirrors Claude Code's TodoStatusSchema). */
 export type TodoStatus = "pending" | "in_progress" | "completed";
 
 /**
- * Single todo item: a short summary shown in the widget, plus a longer goal
- * for the agent. The `summary` is the item's identity — there is no separate
- * numeric id; lookups and references in `start` / `complete` / `reopen`
- * pass the exact summary string.
+ * Single todo item (mirrors Claude Code's TodoItemSchema).
+ *
+ * - `content`:     imperative form describing what needs to be done
+ *                  (e.g. "Run tests")
+ * - `status`:      lifecycle state
+ * - `activeForm`:  present continuous form shown while executing
+ *                  (e.g. "Running tests")
  */
 export interface TodoItem {
+  content: string;
   status: TodoStatus;
-  summary: string;
-  goal: string;
+  activeForm: string;
 }
 
-/** In-memory todo state. */
+/** In-memory todo state for the current session (Claude Code's AppState.todos). */
 export interface TodoState {
   todos: TodoItem[];
 }
 
-/**
- * One entry inside a `create` action's `items` array. Each entry becomes a
- * `TodoItem` (assigned `pending` status) once the batch is committed
- * atomically. The whole batch is rejected if any summary already exists in
- * the list or collides with another entry in the same batch.
- */
-export interface CreateTodoInput {
-  summary: string;
-  goal: string;
-}
+/** How long a completed item counts as "recently completed" in the widget. */
+export const RECENT_COMPLETED_TTL_MS = 30_000;
 
-/** Default status assigned to a freshly-added todo. */
-export const DEFAULT_STATUS: TodoStatus = "pending";
-
-/** Maximum number of items rendered in the widget before showing a `+N more` hint. */
-export const MAX_DISPLAY = 4;
+/** Todo-reminder cadence (mirrors Claude Code's TODO_REMINDER_CONFIG). */
+export const TODO_REMINDER_CONFIG = {
+  TURNS_SINCE_WRITE: 10,
+  TURNS_BETWEEN_REMINDERS: 10,
+} as const;

@@ -2,10 +2,9 @@
 
 # 📝 pi-todo
 
-**An in-memory todo list for the pi coding agent.**
+**An in-memory todo list for the pi coding agent, mirroring Claude Code's TodoWrite.**
 
-Give your model a real task list — summaries, detailed goals, and live status —
-that shows up as a tidy widget above the editor for the current session.
+Give your model a real task list — `content`, `status`, and `activeForm` — that shows up as a tidy widget above the editor for the current session.
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![pi](https://img.shields.io/badge/pi-extension-7c3aed)](https://github.com/earendil-works/pi-coding-agent)
@@ -21,46 +20,55 @@ that shows up as a tidy widget above the editor for the current session.
 ## ✨ What it is
 
 `pi-todo` is an extension for the [pi coding agent](https://github.com/earendil-works/pi-coding-agent).
-It hands your model a **structured todo list** — not a wall of free-form text in the chat,
-but a real list with short summaries and longer goals that lives in memory for the session.
-Each item's `summary` is also its identity: the model references todos by summary string, so there's
-no separate id to keep track of.
+Its behavior and logic follow Claude Code's `TodoWrite` tool:
 
-Your model can:
+- A single **`TodoWrite`** tool takes the **complete updated todo list**:
+  `todos: [{ content, status, activeForm }]`. Every call replaces the whole list.
+- Each item has an imperative `content` (e.g. `"Run tests"`), a `status`
+  (`pending` / `in_progress` / `completed`), and a present-continuous
+  `activeForm` (e.g. `"Running tests"`).
+- When every item is `completed` (including an empty list), the stored list is
+  reset to empty while the result still reports the input list — just like
+  Claude Code's `TodoWriteTool.call()`.
+- The tool description/prompt, the result text, and the 10-turn todo reminder
+  are aligned with Claude Code.
+- State lives in memory for the session and is not persisted.
 
-- 🟢 **Create** todos in one batch (short summary + detailed goal each)
-- ▶️ **Start** / ✅ **Complete** / 🔁 **Reopen** items as work progresses
-- 🔍 **List** every todo, including the private goal text
-- 🧹 **Clean** the list once a round of work is done
-
-And you'll see a slim, live panel **above the editor** — always knowing what the model is doing
-and what's left.
+And you'll see a slim, live panel **above the editor** — always knowing what
+the model is doing and what's left.
 
 ---
 
 ## 👀 What it looks like
 
-> The widget above the editor renders the todo list as a markdown bullet list. Up to 4 items show; the rest collapse into a `+N more...` hint. Status is expressed purely through inline markdown styling — no checkboxes:
+> The widget above the editor mirrors Claude Code's `TaskListV2` styling:
 
 ```
-* **Implement the in-memory store**   ← in_progress (bold, sorted first)
-* Wire up the todo tool handlers               ← pending
-* Register the widget on session_start         ← pending
-* ~~Design the schema with TypeBox types~~     ← completed (strikethrough, sorted last)
-* +2 more...
+◼ Fix authentication bug          ← in_progress (bold, icon accent-colored)
+  Fixing authentication bug…      ← activeForm shown while in_progress
+◻ Run tests                       ← pending
+✔ Update README                   ← completed (dim + strikethrough, icon green)
+ … +2 completed
 ```
 
-Empty state: the widget is hidden — nothing renders above the editor until you add a todo.
+- Icons follow Claude Code: `◼` in_progress, `◻` pending, `✔` completed.
+- The visible row budget is dynamic: `rows <= 10 ? 0 : min(10, max(3, rows - 14))`.
+- When the list overflows, recent completions (< 30s), `in_progress`, `pending`,
+  and older completions are prioritized in that order; the hidden remainder
+  collapses into a dim count summary.
+- Empty state: the widget is hidden — nothing renders above the editor until
+  you add a todo.
 
 ### Status lifecycle
 
-| Status        | Markdown form                          | Meaning                                  |
-| ------------- | -------------------------------------- | ---------------------------------------- |
-| `pending`     | `* summary`                            | Planned but not started yet              |
-| `in_progress` | `* **summary**` (bold)                 | Currently being worked on                |
-| `completed`   | `* ~~summary~~` (sorted last)          | Done; visually de-emphasized             |
+| Status        | Meaning                                  |
+| ------------- | ---------------------------------------- |
+| `pending`     | Planned but not started yet              |
+| `in_progress` | Currently being worked on (shown bold + `activeForm`) |
+| `completed`   | Done; dim + strikethrough                |
 
-New items start as `pending`. Use `start` to flip one to `in_progress`, `complete` to mark it done, and `reopen` to bring a completed item back to `pending`. When a full round of work is done, call `clean` to empty the list.
+There are no per-item actions. The model updates the list by calling
+`TodoWrite` with the full updated array. Completed lists reset automatically.
 
 ---
 
@@ -79,38 +87,32 @@ After install, enable it with `pi config` or explicitly in your project's `.pi/s
 
 ## 🚀 Usage
 
-Once installed, **you don't call any commands** — your model will use the `todo` tool when
-multi-step work is on the table. Just talk to pi normally.
+Once installed, **you don't call any commands** — your model will use the
+`TodoWrite` tool when multi-step work is on the table. Just talk to pi normally.
 
 ### Natural-language trigger
 
 > **You**: Rewrite the README for this repo and add a few unit tests.
 >
-> **pi (internally)**: Let me lay out the work in `todo` first.
+> **pi (internally)**:
 >
 > ```
-> todo create items=[{"summary":"Rewrite README","goal":"Keep the original structure, add install / usage / API sections, include an ASCII mockup"},{"summary":"Add unit tests","goal":"Cover store.create / clear and status transitions"},{"summary":"Run npm run check","goal":"tsc --noEmit && eslint . must pass"}]
-> todo start summary="Rewrite README"
+> TodoWrite todos=[
+>   {"content":"Rewrite README","status":"in_progress","activeForm":"Rewriting README"},
+>   {"content":"Add unit tests","status":"pending","activeForm":"Adding unit tests"},
+>   {"content":"Run npm run check","status":"pending","activeForm":"Running npm run check"}
+> ]
 > ... (work on README) ...
-> todo complete summary="Rewrite README"
-> todo start summary="Add unit tests"
-> ... (work on tests) ...
-> todo complete summary="Add unit tests"
-> todo start summary="Run npm run check"
-> ... (run npm run check) ...
-> todo complete summary="Run npm run check"
-> todo clean
+> TodoWrite todos=[
+>   {"content":"Rewrite README","status":"completed","activeForm":"Rewriting README"},
+>   {"content":"Add unit tests","status":"in_progress","activeForm":"Adding unit tests"},
+>   {"content":"Run npm run check","status":"pending","activeForm":"Running npm run check"}
+> ]
+> ... (all completed) ...
 > ```
 >
-> (The widget above the editor updates immediately —)
->
-> ```
-> * **Run npm run check**
-> * ~~Rewrite README~~
-> * ~~Add unit tests~~
-> ```
->
-> (After `clean`, the widget disappears — the round is done.)
+> (The widget above the editor updates immediately — and the stored list resets
+> automatically once every todo is completed.)
 
 ---
 
@@ -119,11 +121,13 @@ multi-step work is on the table. Just talk to pi normally.
 ```
 src/
 ├── types.ts    # TodoItem / TodoState / constants
-├── schema.ts   # TypeBox parameter schema for the todo tool
-├── store.ts    # In-memory store + status state machine
-├── tool.ts     # todo tool: handlers + renderCall + renderResult
-└── widget.ts   # TodoWidget: TUI component
-index.ts        # Extension entry (lives at the project root): register widget + tool
+├── schema.ts   # TypeBox parameter schema for the TodoWrite tool
+├── prompt.ts   # Claude Code's TodoWrite prompt + description
+├── store.ts    # In-memory store (replace-all + all-done reset)
+├── reminder.ts # Todo-reminder turn counting and message text
+├── tool.ts     # TodoWrite tool: execute + renderCall + renderResult
+└── widget.ts   # TodoWidget: TUI component (TaskListV2-style)
+index.ts        # Extension entry (lives at the project root): register widget + tool + reminder
 ```
 
 ---
@@ -147,7 +151,7 @@ npm run lint
 
 - `store.ts` and `widget.ts` don't depend on the pi API — easy to unit-test in isolation.
 - `tool.ts` is the only place that hands a `TodoStore` to the `ExtensionAPI`.
-- `index.ts` is just composition: build store → register widget → register tool.
+- `index.ts` is just composition: build store → register widget → register tool → wire reminder.
 
 ---
 
